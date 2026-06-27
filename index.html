@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Speculative Decoding Visualizer — DSpark</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0e17;
+  color: #e2e8f0;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  overflow: hidden;
+  height: 100vh;
+  user-select: none;
+}
+#app {
+  display: grid;
+  grid-template-rows: 52px 1fr 140px;
+  height: 100vh;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  background: linear-gradient(180deg, #111827, #0d1117);
+  border-bottom: 1px solid rgba(100, 200, 255, 0.08);
+  z-index: 10;
+}
+header h1 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  background: linear-gradient(90deg, #60a5fa, #a78bfa);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+header .meta {
+  font-size: 11px;
+  color: #64748b;
+}
+header .speed-badge {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #10b981;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+#main {
+  position: relative;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 16px;
+  padding: 16px 24px;
+  background: linear-gradient(0deg, #111827, #0d1117);
+  border-top: 1px solid rgba(100, 200, 255, 0.08);
+}
+.control-panel {
+  background: rgba(17, 24, 39, 0.6);
+  border: 1px solid rgba(100, 200, 255, 0.06);
+  border-radius: 10px;
+  padding: 14px 18px;
+}
+.control-panel h3 {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: #64748b;
+  margin-bottom: 10px;
+}
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.slider-row label {
+  font-size: 11px;
+  color: #94a3b8;
+  min-width: 90px;
+}
+.slider-row .val {
+  font-size: 11px;
+  color: #60a5fa;
+  font-weight: 600;
+  min-width: 32px;
+  text-align: right;
+}
+input[type="range"] {
+  flex: 1;
+  -webkit-appearance: none;
+  height: 4px;
+  background: rgba(100, 160, 255, 0.15);
+  border-radius: 2px;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #60a5fa;
+  cursor: pointer;
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.4);
+}
+.btn {
+  background: rgba(96, 165, 250, 0.1);
+  border: 1px solid rgba(96, 165, 250, 0.3);
+  color: #60a5fa;
+  padding: 6px 16px;
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.2s;
+}
+.btn:hover {
+  background: rgba(96, 165, 250, 0.2);
+  border-color: rgba(96, 165, 250, 0.5);
+}
+.btn.active {
+  background: rgba(96, 165, 250, 0.25);
+  border-color: #60a5fa;
+}
+.stats-row {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+.stat {
+  font-size: 11px;
+}
+.stat .label { color: #64748b; }
+.stat .value { color: #e2e8f0; font-weight: 600; }
+.stat .value.green { color: #10b981; }
+.stat .value.yellow { color: #f59e0b; }
+.stat .value.red { color: #ef4444; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div>
+      <h1>⚡ Speculative Decoding Visualizer</h1>
+      <span class="meta">Inspired by DSpark · DeepSeek AI · 492pts on HN</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px;">
+      <span class="speed-badge" id="speedBadge">Speedup: 2.4x</span>
+      <span class="meta" id="fpsCounter">60 FPS</span>
+    </div>
+  </header>
+  <div id="main">
+    <canvas id="canvas"></canvas>
+  </div>
+  <div id="controls">
+    <div class="control-panel">
+      <h3>Draft Model</h3>
+      <div class="slider-row">
+        <label>Draft Length (k)</label>
+        <input type="range" id="draftLen" min="1" max="8" value="3">
+        <span class="val" id="draftLenVal">3</span>
+      </div>
+      <div class="slider-row">
+        <label>Draft Speed</label>
+        <input type="range" id="draftSpeed" min="1" max="10" value="5">
+        <span class="val" id="draftSpeedVal">5</span>
+      </div>
+      <div class="slider-row">
+        <label>Draft Accuracy</label>
+        <input type="range" id="draftAcc" min="50" max="99" value="80">
+        <span class="val" id="draftAccVal">80%</span>
+      </div>
+    </div>
+    <div class="control-panel">
+      <h3>Target Model</h3>
+      <div class="slider-row">
+        <label>Target Speed</label>
+        <input type="range" id="tgtSpeed" min="1" max="5" value="2">
+        <span class="val" id="tgtSpeedVal">2</span>
+      </div>
+      <div class="slider-row">
+        <label>Verification Mode</label>
+        <select id="verifyMode" style="flex:1;background:#1e293b;border:1px solid rgba(100,200,255,0.15);color:#e2e8f0;padding:4px 8px;border-radius:4px;font-family:inherit;font-size:11px;">
+          <option value="parallel">Parallel Verify</option>
+          <option value="sequential">Sequential Verify</option>
+        </select>
+      </div>
+      <div class="stats-row">
+        <div class="stat"><span class="label">Tokens/s: </span><span class="value green" id="tokensPerSec">0</span></div>
+        <div class="stat"><span class="label">Accepted: </span><span class="value" id="acceptedCount">0</span></div>
+      </div>
+    </div>
+    <div class="control-panel">
+      <h3>Metrics</h3>
+      <div class="slider-row">
+        <label>Simulation Speed</label>
+        <input type="range" id="simSpeed" min="1" max="10" value="5">
+        <span class="val" id="simSpeedVal">5</span>
+      </div>
+      <div class="stats-row">
+        <div class="stat"><span class="label">Speedup: </span><span class="value green" id="speedupVal">2.4x</span></div>
+        <div class="stat"><span class="label">Accept Rate: </span><span class="value yellow" id="acceptRate">0%</span></div>
+        <div class="stat"><span class="label">Wasted: </span><span class="value red" id="wastedTokens">0</span></div>
+      </div>
+      <div style="margin-top:8px;display:flex;gap:8px;">
+        <button class="btn active" id="btnReset">Reset</button>
+        <button class="btn" id="btnCompare">Compare Mode</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  W = rect.width;
+  H = rect.height;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// State
+let state = {
+  running: true,
+  draftLen: 3,
+  draftSpeed: 5,
+  draftAcc: 80,
+  tgtSpeed: 2,
+  verifyMode: 'parallel',
+  simSpeed: 5,
+  compareMode: false,
+  // simulation state
+  tokens: [],
+  particles: [],
+  acceptedChain: [],
+  rejectedTokens: [],
+  draftPhase: 'generating', // generating, verifying, accepting, done
+  phaseTimer: 0,
+  draftTokens: [],
+  totalGenerated: 0,
+  totalAccepted: 0,
+  totalRejected: 0,
+  baseTps: 4, // tokens per second without spec decode
+  specTps: 0,
+  frameCount: 0,
+  // for compare mode
+  baselineTokens: [],
+  baselineTimer: 0,
+  // visual
+  bgStars: [],
+  flowParticles: [],
+  glowIntensity: 0,
+  draftGlow: 0,
+  targetGlow: 0,
+};
+
+// Init background stars
+for (let i = 0; i < 60; i++) {
+  state.bgStars.push({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    size: Math.random() * 1.5 + 0.5,
+    alpha: Math.random() * 0.3 + 0.05,
+    drift: Math.random() * 0.3 + 0.1,
+  });
+}
+
+// Token vocabulary for display
+const vocab = ['the', 'model', 'generates', 'tokens', 'efficiently', 'through', 'speculative', 'decoding', 'draft', 'verifies', 'accepts', 'accelerates', 'inference', 'parallel', 'verification', 'chain', 'tokens', 'per', 'second', 'faster', 'than', 'baseline', 'approach', 'using', 'small', 'language', 'model', 'to', 'propose', 'candidates'];
+
+function pickToken() {
+  return vocab[Math.floor(Math.random() * vocab.length)];
+}
+
+function getDraftModelX() { return W * 0.25; }
+function getTargetModelX() { return W * 0.55; }
+function getOutputX() { return W * 0.82; }
+function getModelY() { return H * 0.35; }
+
+// Particle class for token flow
+class FlowParticle {
+  constructor(x, y, color, size) {
+    this.x = x;
+    this.y = y;
+    this.color = color;
+    this.size = size || 3;
+    this.vx = (Math.random() - 0.5) * 0.5;
+    this.vy = (Math.random() - 0.5) * 0.5;
+    this.life = 1;
+    this.decay = Math.random() * 0.01 + 0.005;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.life -= this.decay;
+  }
+  draw(ctx) {
+    ctx.globalAlpha = this.life * 0.6;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+// Token display class
+class Token {
+  constructor(x, y, text, color, type) {
+    this.x = x;
+    this.y = y;
+    this.targetX = x;
+    this.targetY = y;
+    this.text = text;
+    this.color = color;
+    this.type = type; // 'draft', 'verify', 'accept', 'reject'
+    this.alpha = 0;
+    this.scale = 0.5;
+    this.life = 1;
+    this.age = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.done = false;
+  }
+  update(dt) {
+    this.age += dt;
+    this.alpha = Math.min(1, this.age * 3);
+    this.scale = 0.5 + 0.5 * Math.min(1, this.age * 3);
+    
+    // Move toward target
+    const dx = this.targetX - this.x;
+    const dy = this.targetY - this.y;
+    this.x += dx * 0.1;
+    this.y += dy * 0.1;
+    
+    if (this.type === 'reject') {
+      this.life -= dt * 0.8;
+      this.alpha = this.life;
+    }
+    if (this.type === 'accept') {
+      this.age -= dt * 0;
+      // Move to output chain
+      const chainY = H * 0.7 + this.type === 'accept' ? (state.acceptedChain.length * 20) : 0;
+      // Stay in place after accept
+    }
+  }
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    ctx.globalAlpha = this.alpha;
+    const s = this.scale;
+    const x = this.x;
+    const y = this.y;
+    
+    // Token background
+    const tw = ctx.measureText(this.text).width + 16;
+    const th = 22;
+    
+    ctx.fillStyle = this.type === 'reject' ? 'rgba(239, 68, 68, 0.15)' : 
+                     this.type === 'verify' ? 'rgba(245, 158, 11, 0.15)' :
+                     this.type === 'accept' ? 'rgba(16, 185, 129, 0.15)' :
+                     'rgba(96, 165, 250, 0.15)';
+    ctx.strokeStyle = this.type === 'reject' ? 'rgba(239, 68, 68, 0.5)' : 
+                       this.type === 'verify' ? 'rgba(245, 158, 11, 0.5)' :
+                       this.type === 'accept' ? 'rgba(16, 185, 129, 0.5)' :
+                       'rgba(96, 165, 250, 0.5)';
+    ctx.lineWidth = 1;
+    
+    ctx.beginPath();
+    ctx.roundRect(x - tw/2, y - th/2, tw, th, 4);
+    ctx.fill();
+    ctx.stroke();
+    
+    ctx.fillStyle = this.color;
+    ctx.font = `${11 * s}px 'SF Mono', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.text, x, y);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// Main simulation timing
+let simTimer = 0;
+let draftTimer = 0;
+let verifyTimer = 0;
+let acceptTimer = 0;
+let cycleCount = 0;
+
+function startDraftCycle() {
+  state.draftPhase = 'generating';
+  state.draftTimer = 0;
+  state.draftTokens = [];
+  for (let i = 0; i < state.draftLen; i++) {
+    state.draftTokens.push({
+      text: pickToken(),
+      accepted: false,
+      rejected: false,
+    });
+  }
+}
+
+function startVerifyCycle() {
+  state.draftPhase = 'verifying';
+  state.verifyTimer = 0;
+}
+
+function startAcceptCycle() {
+  state.draftPhase = 'accepting';
+  state.acceptTimer = 0;
+  const accepted = [];
+  const rejected = [];
+  for (let i = 0; i < state.draftTokens.length; i++) {
+    if (Math.random() * 100 < state.draftAcc) {
+      state.draftTokens[i].accepted = true;
+      accepted.push(state.draftTokens[i]);
+    } else {
+      state.draftTokens[i].rejected = true;
+      rejected.push(state.draftTokens[i]);
+    }
+  }
+  state.acceptedChain = state.acceptedChain.concat(accepted);
+  state.rejectedTokens = state.rejectedTokens.concat(rejected);
+  state.totalGenerated += state.draftTokens.length;
+  state.totalAccepted += accepted.length;
+  state.totalRejected += rejected.length;
+  
+  // Add accepted tokens to visual chain
+  const chainY = H * 0.7 + state.acceptedChain.length * 20;
+  for (const t of accepted) {
+    const token = new Token(getTargetModelX(), H * 0.5, t.text, '#10b981', 'accept');
+    token.targetX = W * 0.75 + (state.acceptedChain.length - 1) % 8 * 60;
+    token.targetY = H * 0.7 + Math.floor((state.acceptedChain.length - 1) / 8) * 25;
+    state.tokens.push(token);
+  }
+  // Add rejected tokens
+  for (const t of rejected) {
+    const token = new Token(getDraftModelX(), H * 0.3, t.text, '#ef4444', 'reject');
+    token.targetX = getDraftModelX();
+    token.targetY = H * 0.3;
+    state.tokens.push(token);
+  }
+}
+
+function resetSim() {
+  state.tokens = [];
+  state.particles = [];
+  state.acceptedChain = [];
+  state.rejectedTokens = [];
+  state.totalGenerated = 0;
+  state.totalAccepted = 0;
+  state.totalRejected = 0;
+  cycleCount = 0;
+  simTimer = 0;
+  draftTimer = 0;
+  verifyTimer = 0;
+  acceptTimer = 0;
+  startDraftCycle();
+}
+
+// Drawing functions
+function drawBackground() {
+  // Subtle grid
+  ctx.strokeStyle = 'rgba(100, 200, 255, 0.03)';
+  ctx.lineWidth = 0.5;
+  const gridSize = 40;
+  for (let x = 0; x < W; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y < H; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  
+  // Stars
+  for (const star of state.bgStars) {
+    star.x += star.drift * 0.02;
+    if (star.x > W) star.x = 0;
+    ctx.globalAlpha = star.alpha + Math.sin(state.frameCount * 0.02 + star.x) * 0.1;
+    ctx.fillStyle = '#60a5fa';
+    ctx.beginPath();
+    ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawModelNode(x, y, size, color, label, subtitle, glow) {
+  // Glow effect
+  if (glow > 0) {
+    const grad = ctx.createRadialGradient(x, y, size * 0.5, x, y, size * 2);
+    grad.addColorStop(0, color.replace(')', `, ${glow * 0.3})`).replace('rgb', 'rgba'));
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, size * 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  
+  // Outer ring
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, size, 0, Math.PI * 2);
+  ctx.stroke();
+  
+  // Inner fill
+  const innerGrad = ctx.createRadialGradient(x, y, 0, x, y, size);
+  innerGrad.addColorStop(0, color.replace(')', ', 0.2)').replace('rgb', 'rgba'));
+  innerGrad.addColorStop(1, 'transparent');
+  ctx.fillStyle = innerGrad;
+  ctx.beginPath();
+  ctx.arc(x, y, size, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Icon/label
+  ctx.fillStyle = color;
+  ctx.font = `bold ${size * 0.5}px 'SF Mono', monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y - size * 0.1);
+  
+  // Subtitle
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `${Math.max(9, size * 0.2)}px 'SF Mono', monospace`;
+  ctx.fillText(subtitle, x, y + size * 0.4);
+}
+
+function drawConnection(x1, y1, x2, y2, color, progress, lineWidth) {
+  // Draw connection line with animated dashes
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth || 1;
+  ctx.setLineDash([4, 8]);
+  ctx.lineDashOffset = -state.frameCount * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  
+  // Flow particles along connection
+  const numParticles = Math.floor(progress * 5);
+  for (let i = 0; i < numParticles; i++) {
+    const t = ((state.frameCount * 0.02 + i * 0.2) % 1);
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    ctx.globalAlpha = 0.6 * (1 - Math.abs(t - 0.5) * 2);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(px, py, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPhaseIndicator() {
+  const phaseY = H * 0.15;
+  const phaseWidth = 200;
+  const phaseX = W / 2 - phaseWidth / 2;
+  
+  ctx.fillStyle = 'rgba(17, 24, 39, 0.8)';
+  ctx.beginPath();
+  ctx.roundRect(phaseX, phaseY - 20, phaseWidth, 36, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(100, 200, 255, 0.1)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  
+  const phaseText = state.draftPhase === 'generating' ? '📝 DRAFT MODEL — Generating tokens...' :
+                    state.draftPhase === 'verifying' ? '🔍 TARGET MODEL — Verifying tokens...' :
+                    '✅ ACCEPTING — Processing results...';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '12px "SF Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(phaseText, W / 2, phaseY);
+}
+
+function drawOutputChain() {
+  if (state.acceptedChain.length === 0) return;
+  
+  const chainX = getOutputX() - 20;
+  const chainStartY = H * 0.55;
+  
+  // Chain background
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.15)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(chainX - 15, chainStartY - 10, 180, state.acceptedChain.length * 22 + 20, 8);
+  ctx.fill();
+  ctx.stroke();
+  
+  ctx.fillStyle = '#64748b';
+  ctx.font = '10px "SF Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`CHAIN (${state.acceptedChain.length})`, chainX - 10, chainStartY - 16);
+  
+  // Draw individual tokens in chain
+  const maxShow = 12;
+  const startIdx = Math.max(0, state.acceptedChain.length - maxShow);
+  for (let i = startIdx; i < state.acceptedChain.length; i++) {
+    const ty = chainStartY + (i - startIdx) * 20;
+    const token = state.acceptedChain[i];
+    
+    // Token badge
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.15)';
+    ctx.beginPath();
+    ctx.roundRect(chainX - 10, ty - 8, 150, 16, 3);
+    ctx.fill();
+    
+    ctx.fillStyle = '#10b981';
+    ctx.font = '10px "SF Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(token.text, chainX, ty);
+  }
+  
+  // Scroll indicator
+  if (state.acceptedChain.length > maxShow) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '10px "SF Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`+${state.acceptedChain.length - maxShow} more`, chainX + 65, chainStartY + maxShow * 20 + 5);
+  }
+}
+
+function drawRejectionZone() {
+  if (state.rejectedTokens.length === 0) return;
+  
+  const rx = W * 0.75;
+  const ry = H * 0.88;
+  
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.05)';
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.15)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(rx - 10, ry - 16, 200, 30, 8);
+  ctx.fill();
+  ctx.stroke();
+  
+  ctx.fillStyle = '#ef4444';
+  ctx.font = '10px "SF Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`✕ REJECTED: ${state.rejectedTokens.length} tokens`, rx, ry);
+}
+
+function drawMetricsOverlay() {
+  // Speedup meter
+  const speedup = state.totalGenerated > 0 ? 
+    (state.baseTps * state.draftLen / (state.totalGenerated / Math.max(1, state.totalAccepted))) * state.draftAcc / 100 : 1;
+  const displaySpeedup = Math.max(1, speedup * state.draftSpeed / state.tgtSpeed);
+  
+  // Draw mini bar chart showing acceptance ratio
+  if (state.totalGenerated > 0) {
+    const barX = W - 180;
+    const barY = H * 0.12;
+    const barW = 100;
+    const barH = 12;
+    
+    ctx.fillStyle = 'rgba(17, 24, 39, 0.7)';
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW + 80, 60, 6);
+    ctx.fill();
+    
+    ctx.fillStyle = '#64748b';
+    ctx.font = '9px "SF Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ACCEPTANCE RATIO', barX + 5, barY + 12);
+    
+    const ratio = state.totalGenerated > 0 ? state.totalAccepted / state.totalGenerated : 0;
+    const barColor = ratio > 0.7 ? '#10b981' : ratio > 0.4 ? '#f59e0b' : '#ef4444';
+    
+    ctx.fillStyle = 'rgba(100, 160, 255, 0.1)';
+    ctx.fillRect(barX + 5, barY + 22, barW - 10, barH - 4);
+    
+    ctx.fillStyle = barColor;
+    ctx.fillRect(barX + 5, barY + 22, (barW - 10) * ratio, barH - 4);
+    
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '10px "SF Mono", monospace';
+    ctx.fillText(`${(ratio * 100).toFixed(0)}%`, barX + 5, barY + 48);
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(`${state.totalAccepted}/${state.totalGenerated}`, barX + 5, barY + 58);
+  }
+}
+
+function drawComparisonOverlay() {
+  if (!state.compareMode) return;
+  
+  const cx = 30;
+  const cy = H * 0.5;
+  const cw = 160;
+  const ch = 100;
+  
+  ctx.fillStyle = 'rgba(17, 24, 39, 0.85)';
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.3)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(cx, cy, cw, ch, 8);
+  ctx.fill();
+  ctx.stroke();
+  
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = 'bold 11px "SF Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('⚖️ COMPARE MODE', cx + cw/2, cy + 18);
+  
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '10px "SF Mono", monospace';
+  ctx.textAlign = 'left';
+  
+  const baselineTps = state.baseTps;
+  const specTps = state.totalGenerated > 0 ? 
+    (state.totalAccepted + state.totalRejected) / (simTimer || 1) : 0;
+  
+  ctx.fillText(`Baseline: ${baselineTps.toFixed(1)} tok/s`, cx + 12, cy + 38);
+  ctx.fillText(`Speculative: ${specTps.toFixed(1)} tok/s`, cx + 12, cy + 54);
+  
+  if (specTps > baselineTps) {
+    const improvement = ((specTps - baselineTps) / baselineTps * 100).toFixed(0);
+    ctx.fillStyle = '#10b981';
+    ctx.fillText(`↑ +${improvement}% faster`, cx + 12, cy + 70);
+  } else {
+    ctx.fillStyle = '#ef4444';
+    const slowdown = ((baselineTps - specTps) / baselineTps * 100).toFixed(0);
+    ctx.fillText(`↓ -${slowdown}% slower`, cx + 12, cy + 70);
+  }
+  
+  ctx.fillStyle = '#64748b';
+  ctx.font = '9px "SF Mono", monospace';
+  ctx.fillText('vs. standard autoregressive', cx + cw/2, cy + ch - 8);
+}
+
+// Main animation loop
+let lastTime = performance.now();
+
+function animate(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  state.frameCount++;
+  
+  const simMult = state.simSpeed / 5;
+  
+  // Update simulation timing
+  if (state.running) {
+    simTimer += dt * simMult;
+    
+    if (state.draftPhase === 'generating') {
+      draftTimer += dt * simMult;
+      const genTime = 0.5 / (state.draftSpeed / 5);
+      if (draftTimer >= genTime) {
+        startVerifyCycle();
+      }
+    } else if (state.draftPhase === 'verifying') {
+      verifyTimer += dt * simMult;
+      const verifyTime = 0.8 / (state.tgtSpeed / 5);
+      if (verifyTimer >= verifyTime) {
+        startAcceptCycle();
+      }
+    } else if (state.draftPhase === 'accepting') {
+      acceptTimer += dt * simMult;
+      if (acceptTimer >= 0.4 / simMult) {
+        startDraftCycle();
+      }
+    }
+  }
+  
+  // Spawn ambient particles
+  if (state.frameCount % 3 === 0) {
+    const px = getDraftModelX() + Math.random() * 60 - 30;
+    const py = getModelY() + Math.random() * 40 - 20;
+    state.particles.push(new FlowParticle(px, py, 'rgba(96, 165, 250, 0.5)', 1.5));
+  }
+  
+  // Update particles
+  state.particles = state.particles.filter(p => {
+    p.update();
+    return p.life > 0;
+  });
+  
+  // Update tokens
+  state.tokens = state.tokens.filter(t => {
+    t.update(dt);
+    return t.alpha > 0;
+  });
+  
+  // Clear
+  ctx.clearRect(0, 0, W, H);
+  
+  // Draw
+  drawBackground();
+  
+  // Draw connections
+  drawConnection(getDraftModelX(), getModelY(), getTargetModelX(), getModelY(),
+    'rgba(96, 165, 250, 0.3)', 1, 2);
+  drawConnection(getTargetModelX(), getModelY(), getOutputX(), H * 0.5,
+    'rgba(16, 185, 129, 0.3)', 1, 1.5);
+  
+  // Draw model nodes
+  const draftGlow = state.draftPhase === 'generating' ? 0.4 + Math.sin(state.frameCount * 0.1) * 0.2 : 0.1;
+  const targetGlow = state.draftPhase === 'verifying' ? 0.4 + Math.sin(state.frameCount * 0.15) * 0.2 : 0.1;
+  
+  drawModelNode(getDraftModelX(), getModelY(), 50, 'rgb(96, 165, 250)', '📝', 
+    `Draft (k=${state.draftLen})`, draftGlow);
+  drawModelNode(getTargetModelX(), getModelY(), 65, 'rgb(167, 139, 250)', '🎯',
+    `Target Model`, targetGlow);
+  
+  // Output zone label
+  ctx.fillStyle = '#64748b';
+  ctx.font = '12px "SF Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('OUTPUT', getOutputX(), H * 0.45);
+  ctx.fillStyle = '#10b981';
+  ctx.font = '20px serif';
+  ctx.fillText('→', getOutputX(), H * 0.52);
+  
+  // Phase indicator
+  drawPhaseIndicator();
+  
+  // Draw tokens
+  for (const token of state.tokens) {
+    token.draw(ctx);
+  }
+  
+  // Draw particles
+  for (const p of state.particles) {
+    p.draw(ctx);
+  }
+  
+  // Draw output chain
+  drawOutputChain();
+  
+  // Draw rejection zone
+  drawRejectionZone();
+  
+  // Draw metrics
+  drawMetricsOverlay();
+  
+  // Draw comparison overlay
+  drawComparisonOverlay();
+  
+  // Update FPS counter
+  if (state.frameCount % 30 === 0) {
+    document.getElementById('fpsCounter').textContent = Math.round(1 / dt) + ' FPS';
+  }
+  
+  // Update stats display
+  const specTps = simTimer > 0 ? (state.totalGenerated / simTimer) : 0;
+  document.getElementById('tokensPerSec').textContent = specTps.toFixed(1);
+  document.getElementById('acceptedCount').textContent = state.totalAccepted;
+  const speedup = specTps > 0 ? (specTps / state.baseTps).toFixed(1) : '1.0';
+  document.getElementById('speedBadge').textContent = `Speedup: ${speedup}x`;
+  document.getElementById('speedupVal').textContent = `${speedup}x`;
+  const acceptRate = state.totalGenerated > 0 ? (state.totalAccepted / state.totalGenerated * 100).toFixed(0) : '0';
+  document.getElementById('acceptRate').textContent = `${acceptRate}%`;
+  document.getElementById('wastedTokens').textContent = state.totalRejected;
+  
+  requestAnimationFrame(animate);
+}
+
+// Event listeners
+document.getElementById('draftLen').addEventListener('input', function() {
+  state.draftLen = parseInt(this.value);
+  document.getElementById('draftLenVal').textContent = this.value;
+  if (state.draftPhase === 'generating') startDraftCycle();
+});
+document.getElementById('draftSpeed').addEventListener('input', function() {
+  state.draftSpeed = parseInt(this.value);
+  document.getElementById('draftSpeedVal').textContent = this.value;
+});
+document.getElementById('draftAcc').addEventListener('input', function() {
+  state.draftAcc = parseInt(this.value);
+  document.getElementById('draftAccVal').textContent = this.value + '%';
+});
+document.getElementById('tgtSpeed').addEventListener('input', function() {
+  state.tgtSpeed = parseInt(this.value);
+  document.getElementById('tgtSpeedVal').textContent = this.value;
+});
+document.getElementById('verifyMode').addEventListener('change', function() {
+  state.verifyMode = this.value;
+});
+document.getElementById('simSpeed').addEventListener('input', function() {
+  state.simSpeed = parseInt(this.value);
+  document.getElementById('simSpeedVal').textContent = this.value;
+});
+document.getElementById('btnReset').addEventListener('click', function() {
+  resetSim();
+  document.getElementById('draftLen').value = 3;
+  state.draftLen = 3;
+  document.getElementById('draftLenVal').textContent = '3';
+  document.getElementById('draftSpeed').value = 5;
+  state.draftSpeed = 5;
+  document.getElementById('draftSpeedVal').textContent = '5';
+  document.getElementById('draftAcc').value = 80;
+  state.draftAcc = 80;
+  document.getElementById('draftAccVal').textContent = '80%';
+});
+document.getElementById('btnCompare').addEventListener('click', function() {
+  state.compareMode = !state.compareMode;
+  this.classList.toggle('active');
+});
+
+// Touch support
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+}, { passive: false });
+
+// Start
+startDraftCycle();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
